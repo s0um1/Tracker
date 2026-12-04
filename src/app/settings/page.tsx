@@ -320,7 +320,7 @@ export default function SettingsPage() {
       if (!ok) return;
     }
     if (!(await logout())) return;
-    router.push("/login");
+    window.location.assign("/login"); // full reload: nothing from the old session survives in memory
   };
 
   if (loading || !user || !profile) {
@@ -635,18 +635,34 @@ export default function SettingsPage() {
         <>
           <section
             aria-labelledby="danger-zone-title"
-            className="rounded-xl border border-danger/40 bg-danger/5 p-5"
+            className="overflow-hidden rounded-2xl border border-[color-mix(in_srgb,var(--danger)_35%,transparent)] bg-[color-mix(in_srgb,var(--danger)_6%,transparent)]"
           >
-            <h2 id="danger-zone-title" className="text-sm font-semibold text-[var(--danger)]">
-              Danger zone
-            </h2>
-            <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-sm text-[var(--muted)]">
-                Permanently delete your account and personal data. If you own a group with other members,
-                transfer ownership first. This cannot be undone.
-              </p>
-              <Button type="button" variant="dangerOutline" size="sm" onClick={() => setDeleteOpen(true)}>
-                <Trash2 className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+            <div className="flex items-start gap-3 px-5 pt-5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--danger)_15%,transparent)] text-[var(--danger)]">
+                <Trash2 className="h-4 w-4" aria-hidden />
+              </span>
+              <div>
+                <h2 id="danger-zone-title" className="text-sm font-semibold text-[var(--danger)]">
+                  Danger zone
+                </h2>
+                <p className="mt-0.5 text-sm text-[var(--muted)]">Actions here are permanent.</p>
+              </div>
+            </div>
+            <div className="mt-4 flex flex-col gap-3 border-t border-[color-mix(in_srgb,var(--danger)_20%,transparent)] px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+              <div className="min-w-0">
+                <p className="text-sm font-medium">Delete account</p>
+                <p className="mt-0.5 text-sm text-[var(--muted)]">
+                  Removes your profile and personal data for good. If you own a group with other members,
+                  transfer ownership first.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="dangerOutline"
+                size="sm"
+                className="shrink-0 whitespace-nowrap"
+                onClick={() => setDeleteOpen(true)}
+              >
                 Delete account
               </Button>
             </div>

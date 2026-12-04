@@ -7,6 +7,7 @@ const PUBLIC_API = [
   "/api/auth/register",
   "/api/auth/guest",
   "/api/auth/recover",
+  "/api/auth/logout", // idempotent; must work even when the session already expired
   "/api/auth/google",
   "/api/auth/sso-callback",
 ];

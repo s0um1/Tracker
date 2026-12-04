@@ -1,7 +1,7 @@
 "use client";
 
 import { useDocumentTitle } from "@/lib/use-document-title";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import clsx from "clsx";
@@ -196,6 +196,13 @@ function LoginPanel() {
   const [pendingKey, setPendingKey] = useState<{ key: string; user: User; title: string } | null>(null);
 
   const authError = searchParams.get("error");
+
+  // Cancelling Google and pressing Back restores this page from bfcache with the spinner still on.
+  useEffect(() => {
+    const reset = () => setGoogleLoading(false);
+    window.addEventListener("pageshow", reset);
+    return () => window.removeEventListener("pageshow", reset);
+  }, []);
 
   const handleGoogleLogin = () => {
     setGoogleLoading(true);
