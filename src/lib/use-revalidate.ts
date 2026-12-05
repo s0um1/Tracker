@@ -14,15 +14,15 @@ export const takeQuiet = () => {
   return q;
 };
 
-const FOCUS_MIN_GAP_MS = 5_000; // returning to the tab right after a refresh should not refetch again
-const POLL_MS = 30_000; // how stale shared data (other members' progress, notes) can get while the tab is open
+const FOCUS_MIN_GAP_MS = 15_000; // returning to the tab right after a refresh should not refetch again
+const POLL_MS = 60_000; // how stale shared data (other members' progress, notes) can get while the tab is open
 
 /**
  * Keeps a screen's data fresh without a manual reload. Calls `refresh` (which should update quietly,
  * without a spinner) when:
  *  - any write succeeds anywhere in the app, so other widgets showing the same data update at once;
  *  - the tab becomes visible again, the window regains focus, or the connection returns;
- *  - every 30 seconds while the tab is visible, which is how changes made by other people arrive.
+ *  - every 2 minutes while the tab is visible, which is how changes made by other people arrive.
  */
 export function useRevalidate(refresh: () => void, enabled = true) {
   const ref = useRef(refresh);

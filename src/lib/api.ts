@@ -171,16 +171,26 @@ function isNetworkError(err: unknown): boolean {
 }
 
 /** Stale-while-revalidate: cached copy first (via onCached), then always the fresh response. */
+const inflight = new Map<string, Promise<unknown>>();
+
 export async function apiGet<T>(url: string, opts?: GetOptions<T>): Promise<T> {
   if (opts?.onCached) {
     const cached = await readCache<T>(url);
     if (cached !== undefined) opts.onCached(cached);
   }
   try {
-    const res = await timedFetch(url, { ...fetchOpts, cache: "no-store" });
-    const data = await handle<T>(res);
-    void writeCache(url, data);
-    return data;
+    // Several widgets poll the same URL; callers arriving while one is in flight share its response.
+    let req = inflight.get(url) as Promise<T> | undefined;
+    if (!req) {
+      req = (async () => {
+        const res = await timedFetch(url, { ...fetchOpts, cache: "no-store" });
+        const data = await handle<T>(res);
+        void writeCache(url, data);
+        return data;
+      })().finally(() => inflight.delete(url));
+      inflight.set(url, req);
+    }
+    return await req;
   } catch (err) {
     // Offline or server unreachable: fall back to the last known copy.
     if (isNetworkError(err)) {
