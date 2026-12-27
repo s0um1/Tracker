@@ -32,7 +32,7 @@ export const GET = withAuth(async (request, { userId }) => {
   if (groupId) filter.groupId = groupId;
 
   const interviews = await MockInterview.find(filter).sort({ date: -1 }).lean();
-  const subjects = await Subject.find({ _id: { $in: interviews.map((i) => i.subjectId).filter(Boolean) } })
+  const subjects = await Subject.find({ _id: { $in: interviews.flatMap((i) => i.subjectId ?? []) } })
     .select("_id name")
     .lean();
   const subjectMap = new Map(subjects.map((s) => [String(s._id), s.name]));

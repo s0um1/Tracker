@@ -29,7 +29,7 @@ async function dropStaleIndexes(model: Model<unknown>): Promise<void> {
   const stale = STALE_INDEXES[collection.collectionName] ?? [];
   if (stale.length === 0) return;
 
-  const indexes = await collection.indexes();
+  const indexes = await collection.indexes().catch(() => []);
   for (const name of stale) {
     if (indexes.some((i) => i.name === name)) {
       await collection.dropIndex(name);
@@ -39,7 +39,8 @@ async function dropStaleIndexes(model: Model<unknown>): Promise<void> {
 
 async function ensurePracticeQuestionIndexes(model: Model<unknown>): Promise<void> {
   const collection = model.collection;
-  let indexes = await collection.indexes();
+  // A brand-new database has no collection yet, so there are no indexes to list.
+  let indexes = await collection.indexes().catch(() => []);
 
   const personalCopyIndex = indexes.find((i) => i.name === "userId_1_sourceGroupQuestionId_1");
   if (personalCopyIndex && !personalCopyIndex.partialFilterExpression) {
@@ -55,12 +56,9 @@ async function ensurePracticeQuestionIndexes(model: Model<unknown>): Promise<voi
       continue;
     }
 
-    await collection.createIndex(spec.key, {
-      name: spec.name,
-      unique: spec.unique,
-      background: spec.background,
-      partialFilterExpression: spec.partialFilterExpression,
-    });
+    // Pass only the options the spec has: the driver rejects explicit nulls.
+    const { key, ...options } = spec;
+    await collection.createIndex(key, options);
   }
 }
 

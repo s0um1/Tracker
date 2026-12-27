@@ -15,8 +15,7 @@ cp .env.example .env.local     # then set MONGODB_URI and SESSION_SECRET
 npm run dev                    # http://localhost:4000
 ```
 
-Open the app and click **Try demo** on the login page (a shared demo group with members, questions, mock
-rounds and peer ratings is seeded for you), or register with a username and a 6-digit code. Full steps,
+Open the app and sign in with Google. Full steps,
 environment variables and deployment are further down.
 
 ## Status legend
@@ -47,7 +46,8 @@ Only what the code does today is listed. Known gaps are called out so nothing he
 | Tracks with a target question count and progress | Implemented | Called **Tracks** in the app. Admins manage shared tracks; anyone manages their personal ones |
 | Topics with status and confidence per person | Implemented | Reached from the **Topics** button on the Tracks page. Revision dates are per person |
 | Weekly summary | Partial | The Analytics page compares this week with last week; there is no emailed or exportable report |
-| Personal notes UI, bookmarks, custom roadmaps | Planned | Notes can be stored by the API but no screen edits them |
+| Private notes on questions | Implemented | Open a question's preview. Only you see them |
+| Bookmarks, custom roadmaps | Planned | |
 
 ### Group accountability
 
@@ -69,7 +69,7 @@ Only what the code does today is listed. Known gaps are called out so nothing he
 | Invite code privacy | Implemented | Only admins and co-admins receive the code from the API |
 | Member profile (progress, heatmap, mock scores) | Implemented | Limited to groups you share with that person |
 | Announcements, shared challenges | Planned | No data model yet |
-| Email or push notifications | Planned | The only reminder is an in-browser notification for mock interviews while the page is open |
+| Push notifications, other email notices | Planned | Mock interview reminders still need the page open |
 
 ### Mock interviews
 
@@ -99,10 +99,7 @@ Only what the code does today is listed. Known gaps are called out so nothing he
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| Username and 6-digit login code | Implemented | The code is the password, stored as a salted scrypt hash |
-| Recovery key | Implemented | Shown once at sign-up. It lets you set a new login code if you forget it (no longer managed from Settings) |
-| Google sign-in | Partial | Depends on the separate CareerFlow backend (see environment variables) |
-| Guest demo | Implemented | One **shared** account: every visitor sees and changes the same data, and can only change view preferences on the profile. Disabled in production unless `ALLOW_GUEST_AUTH=true` |
+| Google sign-in | Implemented | The only way to sign in. Runs through the separate CareerFlow backend (see environment variables). Every account needs an email |
 | Onboarding (5 steps) | Implemented | Subjects typed when joining a group are kept as personal tracks |
 | Profile editing | Implemented | Name, email, level, target company and role, daily goal, theme, study time, target CTC |
 | Download my data | Implemented | A JSON export of your profile, groups, questions and progress, mock results and notes |
@@ -123,17 +120,16 @@ Only what the code does today is listed. Known gaps are called out so nothing he
 | Hover / touch prefetch | Implemented | Hovering, focusing or touching a nav link starts that screen's data requests before you open it |
 | Automatic refresh | Implemented | Open screens refresh quietly after any change you make, when you return to the tab, when the connection returns, and every 30 seconds while visible (that is how other members' changes arrive). No manual reload needed |
 | Splash screen and loaders | Implemented | Branded splash until your account loads, a top progress bar on navigation, per-page skeletons and a route-level loading skeleton |
-| Installable app (web manifest, icons) | Planned | |
+| Installable app (web manifest, icons) | Implemented | |
+| Email reminders (assigned questions, mock interviews) | Implemented | On by default for anyone with a profile email; can be turned off, question emails at a time each person picks (15-minute steps), mock emails about 3 hours before. A [cron-job.org](https://cron-job.org) job calls `/api/cron/reminders` every 15 minutes. Sent through Gmail; needs `GMAIL_USER`, `GMAIL_APP_PASSWORD` and `CRON_SECRET` |
 
 Offline mode is best-effort: admin group actions (edit group, members, invite codes, scheduling) always need
 a connection, and a first visit with no network cannot load.
 
 ## Security notes
 
-- Login attempts are limited per username and per client address, counting **failed** attempts only, and
-  the client address is taken from a trusted proxy header. Limits are on in production and off in development.
-- The shared demo accounts have no usable login code; they can only be entered with **Try demo**.
-- Invite-code guesses, code regeneration and recovery-key attempts are rate limited.
+- Invite-code guesses are rate limited.
+- Shared tracks and shared questions can only be changed by that group's admins and co-admins.
 - Group data routes check membership; a person's profile only shows a group you both belong to.
 - Server errors return a generic message in production; details are logged on the server.
 - Known gaps: there is no Content-Security-Policy header, and the single-sign-on hand-off to CareerFlow puts a
@@ -165,7 +161,7 @@ src/
     layout/            App shell, sidebar, mobile nav, group switcher, keyboard shortcuts
     dashboard/ groups/ questions/ analytics/ providers/
   lib/                 Pure logic and helpers (scoring, streaks, momentum, API client,
-                       offline cache and warm-up, auth, sessions, rate limiting, recovery keys)
+                       offline cache and warm-up, auth, sessions, rate limiting)
   models/              Mongoose models
   proxy.ts             Auth gate and per-user API rate limit
 public/sw.js           Service worker (registered in production only)
@@ -173,7 +169,7 @@ public/sw.js           Service worker (registered in production only)
 
 ## Installation
 
-Requirements: Node.js 20 or newer and a MongoDB database (local or Atlas).
+Requirements: Node.js 20.19 or newer and a MongoDB database (local or Atlas).
 
 1. Install dependencies:
 
@@ -196,11 +192,7 @@ Requirements: Node.js 20 or newer and a MongoDB database (local or Atlas).
    npm run dev
    ```
 
-4. Open <http://localhost:4000>. Use **Try demo** for the shared demo, or register with a username and a
-   6-digit code (and save the recovery key you are shown).
-
-The demo data is seeded the first time someone uses **Try demo**. It is one shared account, so everyone using
-the same database sees the same data.
+4. Open <http://localhost:4000> and sign in with Google (needs CareerFlow running).
 
 ## Environment variables
 
@@ -210,7 +202,6 @@ Set these in `.env.local` (never commit real values); `.env.example` lists all o
 |----------|----------|---------|
 | `MONGODB_URI` | Yes | MongoDB connection string |
 | `SESSION_SECRET` | Yes in production | Signs session cookies. Use a long random value. It must match CareerFlow's secret if both apps share one login |
-| `ALLOW_GUEST_AUTH` | Production only | Set to `true` to allow the shared guest demo in production (always on in development) |
 | `GROWTHHUB_URL` | No | This app's public URL (default `http://localhost:4000`) |
 | `CAREERFLOW_URL`, `CAREERFLOW_API_URL`, `NEXT_PUBLIC_CAREERFLOW_URL` | No | CareerFlow app and API, for Google sign-in and the sidebar link (defaults `localhost:3000` and `localhost:8000`). Leave unset if you do not run CareerFlow |
 | `COOKIE_DOMAIN` | No | Share the session cookie across subdomains in production |
@@ -225,6 +216,7 @@ Set these in `.env.local` (never commit real values); `.env.example` lists all o
 | `npm run build` | Production build |
 | `npm start` | Serve the production build |
 | `npm run lint` | ESLint |
+| `npm test` | API and rule tests on a throwaway local database (needs `mongod` and Node 22.15 or newer) |
 | `npx tsc --noEmit` | Type check |
 
 To try offline behaviour, use a production build (`npm run build && npm start`), sign in, browse a few
@@ -236,7 +228,7 @@ The live app is hosted on Vercel.
 
 1. Create a MongoDB Atlas cluster and allow the host's IP addresses under **Network Access**.
 2. Set `MONGODB_URI` and `SESSION_SECRET` in the host's environment settings, plus any optional variables
-   above. Set `ALLOW_GUEST_AUTH=true` only if you want the shared demo.
+   above.
 3. Build with `npm run build` and run with `npm start` (Vercel does this automatically).
 
 Rate limits and the short-lived server cache are in memory per instance. On multi-instance or serverless
@@ -246,5 +238,3 @@ hosting they are not shared, so treat them as best-effort protection.
 
 - The Tasks feature was removed. Old `preptasks`, `preparationplans` and `studysessions` collections are no
   longer read and can be dropped. Questions that had the retired "Add to do" status read as Not Started.
-- Demo accounts seeded before this version may still hold the old fixed login code. The login route now
-  refuses them, but re-seeding the demo (or clearing their `authCodeHash`) removes the stored value.

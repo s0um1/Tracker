@@ -1,3 +1,4 @@
+import { withAuth } from "@/lib/api-handler";
 import { connectToDatabase } from "@/lib/mongodb";
 import { requireAuthUserId, unauthorized } from "@/lib/api-auth";
 import {
@@ -21,13 +22,12 @@ import {
 import {
   serializeDoc,
   seedQuestionProgressForMembers,
-  isGroupMember,
-  canManageGroup,
   invalidateGroupInsights,
 } from "@/lib/services";
 import mongoose from "mongoose";
 import { questionProgressFields } from "@/lib/question-progress";
 import { NATIVE_PERSONAL_QUESTION_FILTER } from "@/lib/practice-question-filters";
+import { rejectQuestionTarget } from "@/lib/question-target";
 import PracticeQuestion from "@/models/PracticeQuestion";
 import QuestionProgress from "@/models/QuestionProgress";
 import Subject from "@/models/Subject";
@@ -231,15 +231,14 @@ export async function GET(request: Request) {
 
     const subjectMap = new Map(subjects.map((s) => [String(s._id), s]));
 
-    // Fast path: date ordering needs no per-user progress, so let MongoDB sort and
-    // paginate instead of loading every match into memory.
-    if (paginate && !searchTerm && statusFilter.size === 0 && sortBy === "date") {
-      const dir = sortDir === "asc" ? 1 : -1;
+    // Fast path: newest-first needs no per-user progress, so let MongoDB sort and paginate instead of
+    // loading every match into memory. Oldest-first can't: MongoDB would put undated questions first.
+    if (paginate && !searchTerm && statusFilter.size === 0 && sortBy === "date" && sortDir === "desc") {
       const [total, pageDocs] = await Promise.all([
         PracticeQuestion.countDocuments(questionFilter),
         PracticeQuestion.find(questionFilter)
           .select(`${baseFields} content link`)
-          .sort({ practiceDate: dir, createdAt: dir, _id: dir })
+          .sort({ practiceDate: -1, createdAt: -1, _id: -1 })
           .skip(skip)
           .limit(limit)
           .lean(),
@@ -352,7 +351,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function createQuestion(request: Request) {
   try {
     const userId = requireAuthUserId(request);
     await connectToDatabase();
@@ -368,38 +367,11 @@ export async function POST(request: Request) {
       practiceDate,
     } = body;
 
-    if (!groupId || !subjectId) {
-      return jsonError("groupId and subjectId are required");
-    }
     const resolved = resolveQuestionBody({ content, title: body.title, description: body.description });
     if ("error" in resolved) return jsonError(resolved.error);
     const questionContent = resolved.content;
-    if (scope !== "group" && scope !== "personal") {
-      return jsonError("scope must be group or personal");
-    }
-
-    const group = await Group.findById(groupId).lean();
-    const role = group ? isGroupMember(group, userId) : null;
-    if (!group || !role) {
-      return jsonError("Not a member of this group", 403);
-    }
-    if (scope === "group" && !canManageGroup(role)) {
-      return jsonError("Only admins and co-admins can add group questions", 403);
-    }
-
-    const subject = await Subject.findById(subjectId).lean();
-    if (!subject || !subject.isActive) return jsonError("Subject not found", 404);
-    if (scope === "group" && subject.scope !== "group") {
-      return jsonError("Group questions must use a group subject");
-    }
-    if (scope === "personal") {
-      if (subject.scope !== "personal") {
-        return jsonError("Personal questions must use a personal subject");
-      }
-      if (String(subject.userId) !== userId) {
-        return jsonError("Subject does not belong to you");
-      }
-    }
+    const rejected = await rejectQuestionTarget(userId, { groupId, subjectId, scope });
+    if (rejected) return rejected;
 
     if (topicId) {
       const topic = await Topic.findById(topicId).lean();
@@ -439,3 +411,4 @@ export async function POST(request: Request) {
     return jsonError(err instanceof Error ? err.message : "Failed to create question", 500);
   }
 }
+export const POST = withAuth(createQuestion);

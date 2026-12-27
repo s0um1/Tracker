@@ -1,17 +1,17 @@
 import { connectToDatabase } from "@/lib/mongodb";
 import { requireAuthUserId, unauthorized, staleSession } from "@/lib/api-auth";
 import { jsonOk, jsonError } from "@/lib/utils";
-import { serializeDoc, seedGroupSubjects } from "@/lib/services";
+import { addGroupMember, serializeDoc, seedGroupSubjects } from "@/lib/services";
 import { normalizeUser } from "@/lib/user";
 import { generateJoinCode } from "@/lib/auth";
 import {
   joinCodeExpiryDate,
-  isGroupFull,
   isJoinCodeActive,
   isValidJoinCode,
   MAX_GROUP_MEMBERS,
   normalizeJoinCode,
 } from "@/lib/utils";
+import { checkKeyedRateLimit } from "@/lib/auth-rate-limit";
 import User from "@/models/User";
 import Group from "@/models/Group";
 import Subject from "@/models/Subject";
@@ -43,6 +43,10 @@ export async function POST(request: Request) {
     let group;
 
     if (groupAction === "join" && joinCode) {
+      // Same budget as the join screen, so onboarding can't be used to guess codes.
+      if (!checkKeyedRateLimit(`join:${userId}`, 10)) {
+        return jsonError("Too many join attempts. Try again in a few minutes.", 429);
+      }
       const normalized = normalizeJoinCode(joinCode);
       if (!isValidJoinCode(normalized)) return jsonError("Join code must be 6 digits");
       group = await Group.findOne({ joinCode: normalized });
@@ -52,11 +56,9 @@ export async function POST(request: Request) {
       }
       const alreadyMember = group.members.some((m) => String(m.userId) === userId);
       if (!alreadyMember) {
-        if (isGroupFull(group.members.length)) {
-          return jsonError(`This group is full (max ${MAX_GROUP_MEMBERS} members)`, 400);
-        }
-        group.members.push({ userId: user._id, role: "member", joinedAt: new Date() });
-        await group.save();
+        const joined = await addGroupMember(group._id, userId);
+        if (!joined) return jsonError(`This group is full (max ${MAX_GROUP_MEMBERS} members)`, 400);
+        group = joined;
       }
     } else {
       let code = generateJoinCode();

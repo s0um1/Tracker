@@ -18,6 +18,9 @@ export interface User {
   username?: string;
   name: string;
   email?: string;
+  emailReminders?: boolean;
+  mockReminders?: boolean;
+  reminderMinutes?: number;
   avatar?: string;
   googleId?: string;
   onboardingComplete: boolean;
@@ -353,6 +356,7 @@ export interface TodayQuestion {
   /** Set when the question was scheduled before today and is still unsolved. */
   overdueDays?: number;
   link?: string;
+  notes?: string;
 }
 
 export interface DashboardData {

@@ -22,6 +22,16 @@ export interface IUser extends Document {
   targetCompany?: string;
   targetRole?: string;
   isGuest?: boolean;
+  /** Email about questions assigned for the day. On unless set to false. */
+  emailReminders?: boolean;
+  /** Email about group mock interviews. On unless set to false. */
+  mockReminders?: boolean;
+  /** When the question email goes out: minutes after midnight IST, in steps of 15. */
+  reminderMinutes?: number;
+  /** Mock interview emails already sent, as "roundId:time", so a rescheduled round is announced again. */
+  mockRemindersSent?: string[];
+  /** IST day the last reminder went out, so a repeated cron run sends nothing twice. */
+  lastReminderOn?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -29,6 +39,7 @@ export interface IUser extends Document {
 const UserSchema = new Schema<IUser>(
   {
     username: { type: String, unique: true, sparse: true, lowercase: true, trim: true },
+    // Left from the old code sign-in. Declared so select:false keeps stored hashes out of every response.
     authCodeHash: { type: String, select: false },
     recoveryKeyHash: { type: String, select: false },
     name: { type: String, required: true, trim: true },
@@ -52,6 +63,11 @@ const UserSchema = new Schema<IUser>(
     targetCompany: { type: String, trim: true, maxlength: 120 },
     targetRole: { type: String, trim: true, maxlength: 120 },
     isGuest: { type: Boolean, default: false },
+    emailReminders: { type: Boolean },
+    mockReminders: { type: Boolean },
+    reminderMinutes: { type: Number, min: 0, max: 1425 },
+    lastReminderOn: { type: String },
+    mockRemindersSent: { type: [String], select: false },
   },
   { timestamps: true }
 );

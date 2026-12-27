@@ -47,7 +47,7 @@ export const GET = withAuth(async (request, { userId }) => {
 
   const sessions = await MockInterviewSession.find({
     groupId,
-    roundId: activeRound._id,
+    roundId: String(activeRound._id),
   }).lean();
   const sessionIds = sessions.map((s) => s._id);
   const scores = sessionIds.length

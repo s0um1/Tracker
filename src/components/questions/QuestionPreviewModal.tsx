@@ -1,5 +1,10 @@
 "use client";
 
+import { useState } from "react";
+import toast from "react-hot-toast";
+import FormField from "@/components/ui/FormField";
+import { Textarea } from "@/components/ui/Input";
+import { getErrorMessage } from "@/lib/api";
 import Modal from "@/components/ui/Modal";
 import Button from "@/components/ui/Button";
 import QuestionDescriptionBlock from "@/components/questions/QuestionDescriptionBlock";
@@ -11,12 +16,29 @@ export default function QuestionPreviewModal({
   onClose,
   content,
   link,
+  notes,
+  onSaveNotes,
 }: {
   open: boolean;
   onClose: () => void;
   content: string;
   link?: string;
+  notes: string;
+  onSaveNotes: (notes: string) => Promise<void>;
 }) {
+  const [draft, setDraft] = useState(notes);
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    setSaving(true);
+    try {
+      await onSaveNotes(draft.trim());
+      toast.success("Notes saved");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Couldn't save your notes"));
+    } finally {
+      setSaving(false);
+    }
+  };
   const { title, description } = splitQuestionFields(content);
 
   return (
@@ -53,6 +75,12 @@ export default function QuestionPreviewModal({
         ) : (
           <p className="text-sm text-[var(--muted)]">No link attached.</p>
         )}
+        <FormField label="Your notes" hint="Only you can see these.">
+          <Textarea value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={2000} rows={4} />
+        </FormField>
+        <Button className="w-full" onClick={save} loading={saving} disabled={draft.trim() === notes}>
+          Save notes
+        </Button>
         <Button variant="outline" className="w-full" onClick={onClose}>
           Close
         </Button>

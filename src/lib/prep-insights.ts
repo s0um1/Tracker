@@ -31,8 +31,8 @@ export async function getPrepInsights(
     Group.findById(groupId).select("interviewDate").lean(),
     Subject.find({
       $or: [
-        { groupId, scope: "group", isActive: true },
-        ...(includePersonal ? [{ userId, scope: "personal", isActive: true }] : []),
+        { groupId, scope: "group" as const, isActive: true },
+        ...(includePersonal ? [{ userId, scope: "personal" as const, isActive: true }] : []),
       ],
     })
       .select("_id name")
@@ -42,9 +42,9 @@ export async function getPrepInsights(
       $and: [
         {
           $or: [
-            { scope: "group" },
+            { scope: "group" as const },
             ...(includePersonal
-              ? [{ scope: "personal", userId, ...NATIVE_PERSONAL_QUESTION_FILTER }]
+              ? [{ scope: "personal" as const, userId, ...NATIVE_PERSONAL_QUESTION_FILTER }]
               : []),
           ],
         },

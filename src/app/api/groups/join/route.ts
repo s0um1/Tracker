@@ -1,4 +1,3 @@
-import mongoose from "mongoose";
 import { connectToDatabase } from "@/lib/mongodb";
 import { requireAuthUserId, unauthorized } from "@/lib/api-auth";
 import {
@@ -10,7 +9,7 @@ import {
   MAX_GROUP_MEMBERS,
   normalizeJoinCode,
 } from "@/lib/utils";
-import { serializeDoc } from "@/lib/services";
+import { addGroupMember, serializeDoc } from "@/lib/services";
 import { checkKeyedRateLimit } from "@/lib/auth-rate-limit";
 import Group from "@/models/Group";
 import User from "@/models/User";
@@ -41,16 +40,7 @@ export async function PUT(request: Request) {
       return jsonError(`This group is full (max ${MAX_GROUP_MEMBERS} members)`, 400);
     }
 
-    const memberId = new mongoose.Types.ObjectId(userId);
-    const joined = await Group.findOneAndUpdate(
-      {
-        _id: group._id,
-        "members.userId": { $ne: memberId },
-        $expr: { $lt: [{ $size: "$members" }, MAX_GROUP_MEMBERS] },
-      },
-      { $push: { members: { userId: memberId, role: "member", joinedAt: new Date() } } },
-      { new: true }
-    );
+    const joined = await addGroupMember(group._id, userId);
     if (!joined) {
       // Someone else got there first: say why.
       const fresh = await Group.findById(group._id).select("members").lean();

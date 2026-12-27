@@ -46,7 +46,7 @@ export const GET = withAuth(async (request, { userId }) => {
   }
 
   const scores = await MockInterview.find({ sessionId: session._id }).lean();
-  const scorerIds = scores.map((s) => s.interviewerId).filter(Boolean);
+  const scorerIds = scores.flatMap((s) => s.interviewerId ?? []);
   const scorers = scorerIds.length
     ? await User.find({ _id: { $in: scorerIds } }).lean()
     : [];
@@ -73,9 +73,10 @@ export const GET = withAuth(async (request, { userId }) => {
           ? scorerMap.get(String(s.interviewerId)) ?? s.interviewer
           : s.interviewer,
         score: s.score,
-        weaknesses: s.weaknesses,
-        rubric: s.rubric,
-        feedback: s.feedback,
+        // Written feedback is for the interviewee and whoever wrote it.
+        ...(intervieweeId === userId || String(s.interviewerId) === userId
+          ? { weaknesses: s.weaknesses, rubric: s.rubric, feedback: s.feedback }
+          : {}),
       })),
       expectedScorers,
       currentUserHasScored: scores.some((s) => String(s.interviewerId) === userId),

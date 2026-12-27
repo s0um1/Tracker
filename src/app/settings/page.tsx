@@ -5,9 +5,8 @@ import { useState, useEffect, useMemo } from "react";
 import Slider from "@/components/ui/Slider";
 import { Input } from "@/components/ui/Input";
 import {
+  Bell,
   Check,
-  Copy,
-  KeyRound,
   LogOut,
   Trash2,
   UserRound,
@@ -23,6 +22,7 @@ import clsx from "clsx";
 import { useUser } from "@/components/providers/UserProvider";
 import { useConfirm } from "@/components/providers/ConfirmProvider";
 import { useTheme } from "@/components/providers/ThemeProvider";
+import ReminderSettings from "@/components/settings/ReminderSettings";
 import AccentPicker from "@/components/ui/AccentPicker";
 import Card from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
@@ -33,7 +33,7 @@ import Modal from "@/components/ui/Modal";
 import ModalFooter from "@/components/ui/ModalFooter";
 import PageHeader from "@/components/ui/PageHeader";
 import { SettingsPageSkeleton } from "@/components/ui/StateViews";
-import { ApiError, apiPost, getErrorMessage, resetLocalData } from "@/lib/api";
+import { ApiError, getErrorMessage, resetLocalData } from "@/lib/api";
 import { clearOfflineCaches } from "@/lib/offline-cache";
 import { normalizeUser } from "@/lib/user";
 import toast from "react-hot-toast";
@@ -126,9 +126,7 @@ export default function SettingsPage() {
   const profile = user ? normalizeUser(user) : null;
   const [dailyMinutes, setDailyMinutes] = useState(profile?.dailyStudyMinutes ?? 120);
   const [targetCtc, setTargetCtc] = useState(profile?.targetCtcLpa ?? 0);
-  const [newCode, setNewCode] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [regenerating, setRegenerating] = useState(false);
 
   // Profile form (saved on its own, separate from the sticky "Save" bar below).
   const [pName, setPName] = useState(profile?.name ?? "");
@@ -186,7 +184,6 @@ export default function SettingsPage() {
     );
   }, [profile, dailyMinutes, theme, currentCtc, savedCtc]);
 
-  const displayCode = newCode ?? null;
   const initials = user?.name
     ?.split(" ")
     .map((n) => n[0])
@@ -211,25 +208,13 @@ export default function SettingsPage() {
     }
   };
 
-  const regenerateCode = async () => {
-    setRegenerating(true);
-    try {
-      const result = await apiPost<{ authCode: string }>("/api/auth/regenerate-code");
-      setNewCode(result.authCode);
-      toast.success("New login code generated");
-    } catch (err) {
-      toast.error(getErrorMessage(err, "Failed to regenerate code"));
-    } finally {
-      setRegenerating(false);
-    }
-  };
-
   const saveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isGuest || !profile) return;
     const errors: Partial<Record<ProfileField, string>> = {};
     if (!pName.trim()) errors.name = "Name is required";
     else if (pName.trim().length > 60) errors.name = "Name must be 60 characters or fewer";
+    if (!pEmail.trim()) errors.email = "Email is required";
     const goal = Math.round(Number(pGoal));
     if (!Number.isFinite(goal) || goal < 1 || goal > 50) errors.dailyQuestionGoal = "Enter a number from 1 to 50";
     if (Object.keys(errors).length) {
@@ -294,12 +279,6 @@ export default function SettingsPage() {
       toast.error(getErrorMessage(err, "Failed to delete account"));
       setDeleting(false);
     }
-  };
-
-  const copyCode = () => {
-    if (!displayCode) return;
-    navigator.clipboard.writeText(displayCode);
-    toast.success("Code copied");
   };
 
   const revertSettings = () => {
@@ -404,10 +383,11 @@ export default function SettingsPage() {
             <FieldError id="profile-name-error" message={profileErrors.name} />
           </div>
           <div>
-            <Label htmlFor="profile-email">Email (optional)</Label>
+            <Label htmlFor="profile-email">Email</Label>
             <Input
               id="profile-email"
               type="email"
+              required
               value={pEmail}
               onChange={(e) => setPEmail(e.target.value)}
               disabled={isGuest}
@@ -487,39 +467,8 @@ export default function SettingsPage() {
         </form>
       </SettingsGroup>
 
-      <SettingsGroup
-        icon={KeyRound}
-        title="Sign in"
-        description="Your 6-digit code for passwordless login on other devices."
-      >
-        {displayCode ? (
-          <div className="rounded-xl border border-brand/30 bg-brand/5 p-4">
-            <p className="text-center font-mono text-2xl font-bold tracking-[0.25em] text-brand">
-              {displayCode}
-            </p>
-            <p className="mt-2 text-center text-xs text-[var(--muted)]">
-              Save this somewhere safe — your previous code no longer works.
-            </p>
-            <div className="mt-3 flex justify-center gap-2">
-              <Button variant="outline" size="sm" onClick={copyCode}>
-                <Copy className="mr-1.5 h-3.5 w-3.5" />
-                Copy
-              </Button>
-              <Button variant="ghost" size="sm" onClick={regenerateCode} loading={regenerating}>
-                {regenerating ? "Generating…" : "New code"}
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-[var(--muted)]">
-              Generate a fresh code if you need to sign in elsewhere or lost yours.
-            </p>
-            <Button variant="outline" size="sm" onClick={regenerateCode} loading={regenerating}>
-              {regenerating ? "Generating…" : "Generate login code"}
-            </Button>
-          </div>
-        )}
+      <SettingsGroup icon={Bell} title="Email reminders" description="Mock interview emails are switched on from the Mock Interviews page.">
+        <ReminderSettings kind="questions" disabled={isGuest} />
       </SettingsGroup>
 
       <SettingsGroup

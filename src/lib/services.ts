@@ -21,7 +21,7 @@ export { canManageGroup };
 import {
   formatSubjectTrack,
   joinCodeExpiryDate,
-  needsJoinCodeReissue,
+  MAX_GROUP_MEMBERS,
   normalizeQuestionStatus,
   questionDatePeriodRange,
   serializeDoc,
@@ -177,101 +177,6 @@ export async function seedGroupSubjects(groupId: string, subjectNames: string[])
   return created;
 }
 
-export async function ensureTopicProgress(userId: string, groupId: string) {
-  const topics = await Topic.find({ groupId }).lean();
-  const existing = await TopicProgress.find({
-    userId,
-    topicId: { $in: topics.map((t) => t._id) },
-  }).lean();
-  const existingIds = new Set(existing.map((e) => String(e.topicId)));
-
-  const toCreate = topics
-    .filter((t) => !existingIds.has(String(t._id)))
-    .map((t) => ({ userId, topicId: t._id }));
-
-  if (toCreate.length > 0) {
-    await TopicProgress.insertMany(toCreate);
-  }
-}
-
-async function ensurePersonalSubjectForGroupSubject(
-  userId: string,
-  groupSubjectId: mongoose.Types.ObjectId
-): Promise<mongoose.Types.ObjectId> {
-  const groupSubject = await Subject.findById(groupSubjectId).lean();
-  if (!groupSubject) throw new Error("Subject not found");
-
-  const existing = await Subject.findOne({
-    userId,
-    scope: "personal",
-    name: groupSubject.name,
-    isActive: true,
-  }).lean();
-  if (existing) return existing._id;
-
-  const count = await Subject.countDocuments({ userId, scope: "personal" });
-  const created = await Subject.create({
-    userId,
-    scope: "personal",
-    name: groupSubject.name,
-    priority: groupSubject.priority,
-    order: count,
-  });
-  return created._id;
-}
-
-export async function syncGroupProgressToPersonal(
-  userId: string,
-  groupQuestion: {
-    _id: mongoose.Types.ObjectId;
-    groupId: mongoose.Types.ObjectId;
-    subjectId: mongoose.Types.ObjectId;
-    topicId?: mongoose.Types.ObjectId;
-    practiceDate?: Date;
-    content: string;
-    link?: string;
-    difficulty: "easy" | "medium" | "hard";
-  },
-  progress: {
-    status: "not_started" | "in_progress" | "revised" | "done";
-    confidence: "weak" | "okay" | "strong";
-    lastPracticed?: Date;
-    notes?: string;
-  }
-) {
-  if (progress.status === "not_started") return;
-
-  const personalSubjectId = await ensurePersonalSubjectForGroupSubject(
-    userId,
-    groupQuestion.subjectId
-  );
-
-  await PracticeQuestion.findOneAndUpdate(
-    { userId, sourceGroupQuestionId: groupQuestion._id, scope: "personal" },
-    {
-      $setOnInsert: {
-        userId,
-        groupId: groupQuestion.groupId,
-        scope: "personal",
-        sourceGroupQuestionId: groupQuestion._id,
-        subjectId: personalSubjectId,
-        topicId: groupQuestion.topicId,
-        practiceDate: groupQuestion.practiceDate ?? new Date(),
-        content: groupQuestion.content,
-        link: groupQuestion.link,
-        difficulty: groupQuestion.difficulty,
-      },
-      $set: {
-        status: progress.status,
-        confidence: progress.confidence,
-        lastPracticed: progress.lastPracticed,
-        notes: progress.notes,
-      },
-    },
-    { upsert: true }
-  );
-}
-
 export async function seedQuestionProgressForMembers(questionId: string, groupId: string) {
   const group = await Group.findById(groupId).lean();
   if (!group) return;
@@ -313,6 +218,20 @@ export function isGroupMember(
   return member?.role ?? null;
 }
 
+/** Adds a member atomically, so simultaneous joins cannot exceed the cap. Null when full or already in. */
+export function addGroupMember(groupId: mongoose.Types.ObjectId, userId: string) {
+  const memberId = new mongoose.Types.ObjectId(userId);
+  return Group.findOneAndUpdate(
+    {
+      _id: groupId,
+      "members.userId": { $ne: memberId },
+      $expr: { $lt: [{ $size: "$members" }, MAX_GROUP_MEMBERS] },
+    },
+    { $push: { members: { userId: memberId, role: "member", joinedAt: new Date() } } },
+    { returnDocument: "after" }
+  );
+}
+
 export async function issueJoinCode(
   group: InstanceType<typeof Group>,
   excludeId?: string
@@ -327,33 +246,27 @@ export async function issueJoinCode(
   return { joinCode, joinCodeExpiresAt: group.joinCodeExpiresAt };
 }
 
-export async function ensureFreshJoinCodeForOwner(
-  groupId: string,
-  userId: string
-): Promise<InstanceType<typeof Group> | null> {
-  const group = await Group.findById(groupId);
-  if (!group) return null;
-  if (!canManageGroup(isGroupMember(group, userId))) return group;
-  if (!needsJoinCodeReissue(group.joinCode, group.joinCodeExpiresAt)) return group;
-  await issueJoinCode(group, groupId);
-  return group;
-}
-
 /** ponytail: deletes group-scoped data; upgrade path is soft-delete + archive if retention needed */
 export async function deleteGroupData(groupId: string) {
   const gid = new mongoose.Types.ObjectId(groupId);
-  const [questionIds, topicIds] = await Promise.all([
-    PracticeQuestion.find({ groupId: gid }).distinct("_id"),
-    Topic.find({ groupId: gid }).distinct("_id"),
+  // Personal questions and tracks belong to the person, so they outlive the group they were created under.
+  const groupOwned = {
+    groupId: gid,
+    $or: [{ scope: "group" as const }, { sourceGroupQuestionId: { $exists: true } }],
+  };
+  const [questionIds, subjectIds] = await Promise.all([
+    PracticeQuestion.find(groupOwned).distinct("_id"),
+    Subject.find({ groupId: gid, scope: "group" }).distinct("_id"),
   ]);
+  const topicIds = await Topic.find({ subjectId: { $in: subjectIds } }).distinct("_id");
 
   await Promise.all([
-    PracticeQuestion.deleteMany({ groupId: gid }),
+    PracticeQuestion.deleteMany(groupOwned),
     questionIds.length > 0
       ? QuestionProgress.deleteMany({ questionId: { $in: questionIds } })
       : Promise.resolve(),
     Subject.deleteMany({ groupId: gid }),
-    Topic.deleteMany({ groupId: gid }),
+    Topic.deleteMany({ _id: { $in: topicIds } }),
     topicIds.length > 0
       ? TopicProgress.deleteMany({ topicId: { $in: topicIds } })
       : Promise.resolve(),
@@ -462,25 +375,6 @@ export async function getGroupInsights(
   });
 }
 
-export async function getMemberStatsBatch(
-  memberIds: string[],
-  groupId: string,
-  roleMap?: Map<string, GroupRole>
-): Promise<MemberStat[]> {
-  const ctx = await loadGroupStatsContext(groupId, memberIds);
-  if (!ctx) return [];
-  return memberStatsFrom(memberIds, roleMap, ctx, gamificationFromContext(memberIds, ctx));
-}
-
-export async function getGroupGamificationStats(
-  groupId: string,
-  memberIds: string[]
-): Promise<GroupGamification> {
-  const ctx = await loadGroupStatsContext(groupId, memberIds);
-  if (!ctx) return buildGroupGamification([]);
-  return gamificationFromContext(memberIds, ctx);
-}
-
 /** Group tab question list — one DB round-trip for progress (scoped by question ids). */
 export async function listGroupPracticeQuestionsForUser(groupId: string, userId: string) {
   const [questions, subjects] = await Promise.all([
@@ -540,9 +434,10 @@ function mapTodayQuestion(
     createdAt: Date;
     link?: string;
     status?: string;
+    notes?: string;
   },
   subjectMap: Map<string, { name: string; totalQuestions?: number; contentUnit?: ContentUnit }>,
-  progressMap: Map<string, { status?: string }>
+  progressMap: Map<string, { status?: string; notes?: string }>
 ): TodayQuestion {
   const subject = subjectMap.get(String(q.subjectId));
   const trackLabel = subject
@@ -563,6 +458,7 @@ function mapTodayQuestion(
     status,
     practiceDate: q.practiceDate?.toISOString(),
     link: q.link,
+    notes: progressMap.get(String(q._id))?.notes ?? q.notes,
   };
 }
 

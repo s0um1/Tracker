@@ -1,15 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifySessionToken, SESSION_COOKIE } from "@/lib/session";
 
-const PUBLIC_PAGES = ["/login", "/register"];
+const PUBLIC_PAGES = ["/login"];
 const PUBLIC_API = [
-  "/api/auth/login",
-  "/api/auth/register",
-  "/api/auth/guest",
-  "/api/auth/recover",
   "/api/auth/logout", // idempotent; must work even when the session already expired
   "/api/auth/google",
   "/api/auth/sso-callback",
+  "/api/cron/reminders", // no session: guarded by CRON_SECRET
+  "/api/reminders/unsubscribe", // opened from an email: guarded by a signature
+  "/api/reminders/done", // same
 ];
 
 async function getSessionUserId(request: NextRequest): Promise<string | null> {
@@ -76,5 +75,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg|sw.js).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg|icon-192.png|icon-512.png|manifest.webmanifest|sw.js).*)"],
 };

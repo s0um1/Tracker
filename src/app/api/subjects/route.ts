@@ -1,3 +1,4 @@
+import { withAuth } from "@/lib/api-handler";
 import { connectToDatabase } from "@/lib/mongodb";
 import { requireAuthUserId, unauthorized } from "@/lib/api-auth";
 import { jsonOk, jsonError } from "@/lib/utils";
@@ -10,6 +11,8 @@ import {
 } from "@/lib/question-stats";
 import { NATIVE_PERSONAL_QUESTION_FILTER } from "@/lib/practice-question-filters";
 import { normalizeQuestionStatus } from "@/lib/utils";
+import { getGroupRole } from "@/lib/access";
+import { canManageGroup } from "@/lib/group-roles";
 import Subject from "@/models/Subject";
 import Group from "@/models/Group";
 import PracticeQuestion from "@/models/PracticeQuestion";
@@ -30,6 +33,10 @@ export async function GET(request: Request) {
     const scope = searchParams.get("scope") as ContentScope | "all" | null;
     const minimal = searchParams.get("minimal") === "1";
     const includeInactive = searchParams.get("includeInactive") === "1";
+
+    if (groupId && (await getGroupRole(groupId, userId)) === null) {
+      return jsonError("You are not a member of that group", 403);
+    }
 
     const subjectFilter: Record<string, unknown>[] = [];
     if (groupId && (!scope || scope === "all" || scope === "group")) {
@@ -152,7 +159,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function createSubject(request: Request) {
   try {
     const userId = requireAuthUserId(request);
     await connectToDatabase();
@@ -174,10 +181,14 @@ export async function POST(request: Request) {
       return jsonError("scope must be group or personal");
     }
 
+    if (scope === "group" && !canManageGroup(await getGroupRole(groupId, userId))) {
+      return jsonError("Only admins and co-admins can add group tracks", 403);
+    }
+
     const countFilter =
       scope === "group"
-        ? { groupId, scope: "group" }
-        : { userId, scope: "personal" };
+        ? { groupId, scope: "group" as const }
+        : { userId, scope: "personal" as const };
     const count = await Subject.countDocuments(countFilter);
 
     let parsedTotal = 0;
@@ -211,3 +222,4 @@ export async function POST(request: Request) {
     return jsonError(err instanceof Error ? err.message : "Failed to create subject", 500);
   }
 }
+export const POST = withAuth(createSubject);

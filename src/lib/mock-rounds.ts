@@ -35,7 +35,7 @@ export async function upsertMockInterviewSlot(params: {
       },
       $setOnInsert: ids,
     },
-    { upsert: true, new: true, runValidators: true }
+    { upsert: true, returnDocument: "after", runValidators: true }
   );
 }
 
@@ -134,16 +134,6 @@ export async function roundInterviewDates(
     map.set(id, resolveRoundDate(round, slotByRound.get(id)));
   }
   return map;
-}
-
-/** All group questions marked done, optionally capped at an interview date. */
-export async function countQuestionsDoneTill(
-  userId: string,
-  groupId: string,
-  until?: Date
-): Promise<number> {
-  const counts = await countQuestionsDoneBatch([userId], groupId, until);
-  return counts.get(userId) ?? 0;
 }
 
 /** One query for all members — avoids re-loading group question ids per member. */

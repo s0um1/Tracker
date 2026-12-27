@@ -11,7 +11,7 @@ import ThemeToggle from "@/components/ui/ThemeToggle";
 import GroupSwitcher from "./GroupSwitcher";
 import { getHomePath } from "@/lib/home";
 
-const PUBLIC_PATHS = ["/login", "/register"];
+const PUBLIC_PATHS = ["/login"];
 const ONBOARDING_PATH = "/onboarding";
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
@@ -21,6 +21,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   const isPublic = PUBLIC_PATHS.includes(pathname);
   const isOnboarding = pathname === ONBOARDING_PATH;
+  // Accounts from the old code sign-in have no email, and Google can only find them once they add one.
+  const needsEmail = Boolean(user && !user.isGuest && user.onboardingComplete && !user.email);
 
   useEffect(() => {
     if (loading) return;
@@ -32,8 +34,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       router.replace(ONBOARDING_PATH);
     } else if (user?.onboardingComplete && isOnboarding) {
       router.replace(getHomePath(user));
+    } else if (needsEmail && pathname !== "/settings") {
+      router.replace("/settings");
     }
-  }, [user, loading, isPublic, isOnboarding, router]);
+  }, [user, loading, isPublic, isOnboarding, needsEmail, pathname, router]);
 
   if (loading && !isPublic && !isOnboarding) {
     return <AppShellSkeleton />;
@@ -56,6 +60,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <GroupSwitcher className="min-w-0 flex-1" />
           <ThemeToggle />
         </div>
+        {needsEmail && (
+          <div role="alert" className="mx-4 mb-2 mt-2 shrink-0 rounded-lg border border-brand/30 bg-brand/10 px-3 py-2 text-center text-sm text-[var(--foreground)] sm:mx-6">
+            Add your Google account&apos;s email and save your profile. You will need it to sign in from now on.
+          </div>
+        )}
         {user.isGuest && (
           <div className="mx-4 mb-2 mt-2 shrink-0 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-center text-xs sm:text-sm text-amber-800 sm:mx-6 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
             Demo mode — shared sample data<span className="hidden sm:inline"> across all tabs. Changes are shared with other demo visitors.</span>
