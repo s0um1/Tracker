@@ -1,3 +1,4 @@
+import { withAuth } from "@/lib/api-handler";
 import { connectToDatabase } from "@/lib/mongodb";
 import { requireAuthUserId, unauthorized } from "@/lib/api-auth";
 import { jsonOk, jsonError } from "@/lib/utils";
@@ -12,7 +13,7 @@ import { invalidateCachePrefix } from "@/lib/ttl-cache";
 import Subject from "@/models/Subject";
 import Group from "@/models/Group";
 
-export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+async function updateSubject(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const userId = requireAuthUserId(request);
     await connectToDatabase();
@@ -26,8 +27,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (subject.scope === "group") {
       if (!subject.groupId) return jsonError("Invalid group subject", 400);
       const group = await Group.findById(subject.groupId).lean();
-      if (!group || !isGroupMember(group, userId)) {
-        return jsonError("Not a member of this group", 403);
+      if (!group || !canManageGroup(isGroupMember(group, userId))) {
+        return jsonError("Only admins and co-admins can edit group tracks", 403);
       }
     } else if (String(subject.userId) !== userId) {
       return jsonError("Forbidden", 403);
@@ -60,7 +61,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     if (Object.keys(updates).length === 0) return jsonError("No valid fields to update");
 
-    const updated = await Subject.findByIdAndUpdate(id, updates, { new: true }).lean();
+    const updated = await Subject.findByIdAndUpdate(id, updates, { returnDocument: "after" }).lean();
+    if (subject.groupId) invalidateGroupInsights(String(subject.groupId));
+    invalidateCachePrefix("analytics:");
     return jsonOk(serializeDoc(updated!));
   } catch (err) {
     if (err instanceof Error && err.message === "Unauthorized") return unauthorized();
@@ -68,7 +71,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   }
 }
 
-export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+async function deleteSubject(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const userId = requireAuthUserId(request);
     await connectToDatabase();
@@ -99,3 +102,5 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     return jsonError(err instanceof Error ? err.message : "Failed to delete subject", 500);
   }
 }
+export const PATCH = withAuth(updateSubject);
+export const DELETE = withAuth(deleteSubject);

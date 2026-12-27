@@ -59,10 +59,21 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       set.name = body.name.trim();
     }
     if (body.email !== undefined) {
-      if (body.email === null || body.email === "") unset.email = 1;
-      else if (typeof body.email !== "string" || body.email.length > 120 || !EMAIL_RE.test(body.email.trim())) {
+      if (body.email === null || body.email === "") return jsonError("Email is required");
+      if (typeof body.email !== "string" || body.email.length > 120 || !EMAIL_RE.test(body.email.trim())) {
         return jsonError("Enter a valid email address");
-      } else set.email = body.email.trim().toLowerCase();
+      }
+      set.email = body.email.trim().toLowerCase();
+    }
+    for (const key of ["emailReminders", "mockReminders"] as const) {
+      if (body[key] === undefined) continue;
+      if (typeof body[key] !== "boolean") return jsonError(`${key} must be true or false`);
+      set[key] = body[key];
+    }
+    if (body.reminderMinutes !== undefined) {
+      const v = intInRange(body.reminderMinutes, 0, 1425);
+      if (v === null || v % 15 !== 0) return jsonError("Invalid reminder time");
+      set.reminderMinutes = v;
     }
     if (body.preparationLevel !== undefined) {
       if (!LEVELS.includes(body.preparationLevel)) return jsonError("Invalid preparation level");
@@ -121,7 +132,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           ...(Object.keys(set).length ? { $set: set } : {}),
           ...(Object.keys(unset).length ? { $unset: unset } : {}),
         },
-        { new: true, runValidators: true }
+        { returnDocument: "after", runValidators: true }
       ).lean();
     } catch (err) {
       if (isDuplicateKeyError(err)) return jsonError("That email is already used by another account", 409);
@@ -194,7 +205,9 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
       PracticeQuestion.deleteMany({ userId: uid, scope: "personal" }),
       Topic.deleteMany({ _id: { $in: personalTopicIds } }),
       Subject.deleteMany({ userId: uid, scope: "personal" }),
-      MockInterview.deleteMany({ $or: [{ userId: uid }, { interviewerId: uid }] }),
+      MockInterview.deleteMany({ userId: uid }),
+      // Scores given to teammates are their history: keep them, drop the name.
+      MockInterview.updateMany({ interviewerId: uid }, { $set: { interviewer: "Former member" } }),
       MockInterviewSession.deleteMany({ intervieweeId: uid }),
       MockInterviewSlot.deleteMany({ intervieweeId: uid }),
       GroupNote.deleteMany({ $or: [{ fromUserId: uid }, { toUserId: uid }] }),

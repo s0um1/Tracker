@@ -1,3 +1,4 @@
+import { withAuth } from "@/lib/api-handler";
 import { connectToDatabase } from "@/lib/mongodb";
 import { requireAuthUserId, unauthorized } from "@/lib/api-auth";
 import { jsonOk, jsonError } from "@/lib/utils";
@@ -26,7 +27,7 @@ async function topicAccess(topicId: string, userId: string) {
   return role ? { topic, canEditShared: canManageGroup(role) } : null;
 }
 
-export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+async function updateTopic(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const userId = requireAuthUserId(request);
     const { id } = await params;
@@ -75,7 +76,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     // ---- apply
     let result: unknown = serializeDoc(access.topic);
     if (Object.keys(sharedSet).length > 0) {
-      const updated = await Topic.findByIdAndUpdate(id, sharedSet, { new: true, runValidators: true }).lean();
+      const updated = await Topic.findByIdAndUpdate(id, sharedSet, { returnDocument: "after", runValidators: true }).lean();
       if (updated) result = serializeDoc(updated);
     }
     if (Object.keys(progressSet).length > 0) {
@@ -89,7 +90,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         update.nextRevision = next;
       }
       const progress = await TopicProgress.findOneAndUpdate({ userId, topicId: id }, update, {
-        new: true,
+        returnDocument: "after",
         upsert: true,
         runValidators: true,
       }).lean();
@@ -102,3 +103,4 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     return jsonError(err instanceof Error ? err.message : "Failed to update topic", 500);
   }
 }
+export const PATCH = withAuth(updateTopic);

@@ -1,3 +1,4 @@
+import { withAuth } from "@/lib/api-handler";
 import { connectToDatabase } from "@/lib/mongodb";
 import { requireAuthUserId, unauthorized } from "@/lib/api-auth";
 import { jsonOk, jsonError } from "@/lib/utils";
@@ -67,7 +68,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function createTopic(request: Request) {
   try {
     const userId = requireAuthUserId(request);
     await connectToDatabase();
@@ -108,3 +109,4 @@ export async function POST(request: Request) {
     return jsonError(err instanceof Error ? err.message : "Failed to create topic", 500);
   }
 }
+export const POST = withAuth(createTopic);

@@ -51,21 +51,15 @@ async function runIdempotent(
   return response;
 }
 
-export function withAuth(
-  handler: (request: Request, ctx: AuthContext) => Promise<Response>,
+export function withAuth<Route extends object = object>(
+  handler: (request: Request, ctx: AuthContext & Route) => Promise<Response>,
   fallback = "Request failed"
 ) {
-  return async (request: Request, routeCtx?: unknown) => {
+  return async (request: Request, routeCtx: Route) => {
     try {
       const userId = requireAuthUserId(request);
       await connectToDatabase();
-      return await runIdempotent(request, userId, () =>
-        (handler as (r: Request, c: AuthContext, rc?: unknown) => Promise<Response>)(
-          request,
-          { userId },
-          routeCtx
-        )
-      );
+      return await runIdempotent(request, userId, () => handler(request, { ...routeCtx, userId }));
     } catch (err) {
       if (err instanceof Error && err.message === "Unauthorized") return unauthorized();
       return jsonError(err instanceof Error ? err.message : fallback, 500);

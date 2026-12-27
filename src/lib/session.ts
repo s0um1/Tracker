@@ -30,8 +30,25 @@ function signaturesMatch(expected: string, actual: string): boolean {
   return timingSafeEqual(a, b);
 }
 
+const SESSION_MS = SESSION_DAYS * 24 * 60 * 60 * 1000;
+
+/** Signs the link that turns reminder emails off without signing in. Not usable as a session. */
+export const unsubscribeSignature = (userId: string) => signPayload(`unsubscribe:${userId}`);
+
+export async function verifyUnsubscribe(userId: string, signature: string): Promise<boolean> {
+  return signaturesMatch(await unsubscribeSignature(userId), signature);
+}
+
+/** Signs a "Mark done" email link: one person, one question, until `expires`. Not usable as a session. */
+export const markDoneSignature = (userId: string, questionId: string, expires: number) =>
+  signPayload(`done:${userId}:${questionId}:${expires}`);
+
+export async function verifyMarkDone(userId: string, questionId: string, expires: number, signature: string) {
+  return expires > Date.now() && signaturesMatch(await markDoneSignature(userId, questionId, expires), signature);
+}
+
 export async function createSessionToken(userId: string): Promise<string> {
-  const expires = Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000;
+  const expires = Date.now() + SESSION_MS;
   const payload = `${userId}.${expires}`;
   return `${payload}.${await signPayload(payload)}`;
 }

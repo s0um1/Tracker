@@ -115,6 +115,7 @@ export async function GET(request: Request) {
     const [solvedToday, overdueRows, teamSolved, nextRound] = await Promise.all([
       QuestionProgress.countDocuments({
         userId,
+        status: { $in: ["done", "revised"] },
         firstCompletedAt: { $gte: todayStart, $lt: tomorrowStart },
       }),
       overdueCandidates.length

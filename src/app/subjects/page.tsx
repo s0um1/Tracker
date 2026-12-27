@@ -284,9 +284,11 @@ export default function SubjectsPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" onClick={openCreateModal}>
-            Add {tab === "group" ? "Group" : "Personal"} Track
-          </Button>
+          {canDeleteTrack && (
+            <Button size="sm" onClick={openCreateModal}>
+              Add {tab === "group" ? "Group" : "Personal"} Track
+            </Button>
+          )}
         </div>
       </div>
 
@@ -314,7 +316,7 @@ export default function SubjectsPage() {
               ? "Add a track for your group to organize questions."
               : "Add personal tracks for your question bank."
           }
-          action={<Button onClick={openCreateModal}>Add Track</Button>}
+          action={canDeleteTrack ? <Button onClick={openCreateModal}>Add Track</Button> : undefined}
         />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
@@ -347,28 +349,30 @@ export default function SubjectsPage() {
                     </p>
                   )}
                 </div>
-                <div
-                  className="flex shrink-0 items-center gap-0.5"
-                  role="group"
-                  aria-label={`Actions for ${s.name}`}
-                >
-                  {togglingId === s._id ? (
-                    <Loader2
-                      className="h-4 w-4 animate-spin text-[var(--muted)]"
-                      aria-label="Updating track"
-                    />
-                  ) : (
-                    <Switch
-                      checked={s.isActive !== false}
-                      disabled={deletingId === s._id}
-                      aria-label={`${s.isActive !== false ? "Disable" : "Enable"} ${s.name}`}
-                      onCheckedChange={(next) => toggleTrackActive(s, next)}
-                    />
-                  )}
-                  <IconButton label={`Edit ${s.name}`} onClick={() => openEditModal(s)}>
-                    <Pencil className="h-4 w-4" strokeWidth={2} aria-hidden />
-                  </IconButton>
-                </div>
+                {canDeleteTrack && (
+                  <div
+                    className="flex shrink-0 items-center gap-0.5"
+                    role="group"
+                    aria-label={`Actions for ${s.name}`}
+                  >
+                    {togglingId === s._id ? (
+                      <Loader2
+                        className="h-4 w-4 animate-spin text-[var(--muted)]"
+                        aria-label="Updating track"
+                      />
+                    ) : (
+                      <Switch
+                        checked={s.isActive !== false}
+                        disabled={deletingId === s._id}
+                        aria-label={`${s.isActive !== false ? "Disable" : "Enable"} ${s.name}`}
+                        onCheckedChange={(next) => toggleTrackActive(s, next)}
+                      />
+                    )}
+                    <IconButton label={`Edit ${s.name}`} onClick={() => openEditModal(s)}>
+                      <Pencil className="h-4 w-4" strokeWidth={2} aria-hidden />
+                    </IconButton>
+                  </div>
+                )}
               </div>
             </Card>
           ))}

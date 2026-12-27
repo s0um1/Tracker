@@ -448,7 +448,7 @@ export function questionStatusSortIndex(status: string): number {
   return i === -1 ? QUESTION_STATUS_ORDER.length : i;
 }
 
-/** Sort key for practice date; unscheduled rows sort after all scheduled days. */
+/** Sort key for practice date; -Infinity when unscheduled (compareQuestions places those last). */
 // Sorting calls this for every comparison (n log n times), and the timezone maths is
 // slow, so remember the result per timestamp. Many rows share the same practice day.
 const dayStartCache = new Map<string, number>();
@@ -481,7 +481,12 @@ export function compareQuestions<
   if (sortBy === "date") {
     const da = questionPracticeDateSortKey(a);
     const db = questionPracticeDateSortKey(b);
-    if (da !== db) return (da - db) * dir;
+    if (da !== db) {
+      // Unscheduled rows stay at the bottom in both directions.
+      if (!a.practiceDate) return 1;
+      if (!b.practiceDate) return -1;
+      return (da - db) * dir;
+    }
     const ca = new Date(a.createdAt ?? 0).getTime();
     const cb = new Date(b.createdAt ?? 0).getTime();
     if (ca !== cb) return (ca - cb) * dir;

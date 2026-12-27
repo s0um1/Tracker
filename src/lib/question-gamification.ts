@@ -14,19 +14,11 @@ export type QuestionGamificationInput = {
   status: QuestionStatus | string;
   lastPracticed?: Date | string | null;
   firstCompletedAt?: Date | string | null;
-  /** Legacy: older rows stored a timing-based value here. It now only marks "was solved once". */
   pointsAwarded?: number | null;
 };
 
-/**
- * A question counts as solved when it is done/revised, or was solved before (a stored award
- * survives a later status change, so un-marking and re-marking can't be farmed for points).
- */
-export function isQuestionSolved(q: {
-  status: QuestionStatus | string;
-  pointsAwarded?: number | null;
-}): boolean {
-  if (q.pointsAwarded != null) return true;
+/** A question counts as solved only while it is marked done or revised. */
+export function isQuestionSolved(q: { status: QuestionStatus | string }): boolean {
   const status = normalizeQuestionStatus(q.status);
   return status === "done" || status === "revised";
 }

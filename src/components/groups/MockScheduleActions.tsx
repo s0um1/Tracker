@@ -4,23 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { Bell, BellRing, CalendarPlus } from "lucide-react";
 import toast from "react-hot-toast";
 import Button from "@/components/ui/Button";
+import { googleCalendarUrl } from "@/lib/calendar";
 
 const HOUR = 3_600_000;
 const MAX_TIMER_MS = 2 ** 31 - 1;
 const STORAGE_KEY = "mock-reminders-enabled";
-
-/** Opens Google Calendar's "new event" screen prefilled with the mock time. */
-function googleCalendarUrl(mockDate: string) {
-  const start = new Date(mockDate);
-  const fmt = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-  const params = new URLSearchParams({
-    action: "TEMPLATE",
-    text: "GrowthHub mock interview",
-    dates: `${fmt(start)}/${fmt(new Date(start.getTime() + HOUR))}`,
-    details: "Group mock interview round. Open GrowthHub to generate questions and score peers.",
-  });
-  return `https://calendar.google.com/calendar/render?${params.toString()}`;
-}
 
 /** "Add to calendar" redirect plus an in-browser reminder (works while GrowthHub is open in a tab). */
 export default function MockScheduleActions({ mockDate }: { mockDate?: string | null }) {

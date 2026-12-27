@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import clsx from "clsx";
 import { ChevronDown, ChevronUp, ExternalLink, Eye } from "lucide-react";
 import Button from "@/components/ui/Button";
+import { apiPatch } from "@/lib/api";
 import Checkbox from "@/components/ui/Checkbox";
 import { LoadingOverlay, QuestionRowsSkeleton } from "@/components/ui/StateViews";
 import dynamic from "next/dynamic";
@@ -35,6 +36,8 @@ export type QuestionListItem = {
   trackLabel?: string;
   subjectName?: string;
   link?: string;
+  /** The signed-in person's private note. */
+  notes?: string;
   scope?: ContentScope;
   /** Which group a shared question belongs to (shown when the person is in several groups). */
   groupName?: string;
@@ -173,6 +176,8 @@ export default function QuestionListView({
   const viewCol = "w-14";
   const actionsCol = "w-1";
   const [preview, setPreview] = useState<QuestionListItem | null>(null);
+  // Notes saved from this list, so reopening a preview shows them before the page reloads its data.
+  const [savedNotes, setSavedNotes] = useState<Record<string, string>>({});
   const confirm = useConfirm();
   const tableColSpan =
     6 + (showScope ? 1 : 0) + (showGroup ? 1 : 0) + (showActions ? 1 : 0);
@@ -440,6 +445,11 @@ export default function QuestionListView({
           onClose={() => setPreview(null)}
           content={preview.content}
           link={preview.link}
+          notes={savedNotes[preview._id] ?? preview.notes ?? ""}
+          onSaveNotes={async (notes) => {
+            await apiPatch(`/api/practice-questions/${preview._id}`, { notes });
+            setSavedNotes((prev) => ({ ...prev, [preview._id]: notes }));
+          }}
         />
       )}
     </>

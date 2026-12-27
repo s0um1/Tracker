@@ -1,3 +1,4 @@
+import { withAuth } from "@/lib/api-handler";
 import { connectToDatabase } from "@/lib/mongodb";
 import { requireAuthUserId, unauthorized } from "@/lib/api-auth";
 import {
@@ -12,7 +13,6 @@ import { applyFirstDonePoints } from "@/lib/question-gamification";
 import { questionProgressFields } from "@/lib/question-progress";
 import {
   serializeDoc,
-  isGroupMember,
   canManageGroup,
   invalidateGroupInsights,
   updateStudyStreak,
@@ -20,9 +20,9 @@ import {
 import PracticeQuestion from "@/models/PracticeQuestion";
 import QuestionProgress from "@/models/QuestionProgress";
 import Subject from "@/models/Subject";
-import Group from "@/models/Group";
+import { getGroupRole } from "@/lib/access";
 
-export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+async function updateQuestion(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const userId = requireAuthUserId(request);
     await connectToDatabase();
@@ -32,14 +32,17 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const question = await PracticeQuestion.findById(id).lean();
     if (!question) return jsonError("Question not found", 404);
 
-    const group = await Group.findById(question.groupId).lean();
-    const role = group ? isGroupMember(group, userId) : null;
-    if (!role) return jsonError("Not authorized", 403);
-
     const isOwner = String(question.userId) === userId;
-    const canEditContent = isOwner || (question.scope === "group" && canManageGroup(role));
+    const role = await getGroupRole(String(question.groupId), userId);
+    // A personal question is its owner's alone, in or out of the group it was created under.
+    if (question.scope === "group" ? !role : !isOwner) return jsonError("Not authorized", 403);
+    const canEditContent = isOwner || canManageGroup(role);
     const nextStatus = body.status ? normalizeQuestionStatus(body.status) : undefined;
     let pointsEarnedNow: number | undefined;
+
+    if (body.notes !== undefined && (typeof body.notes !== "string" || body.notes.length > 2000)) {
+      return jsonError("Notes must be text under 2000 characters");
+    }
 
     const hasProgressUpdate =
       nextStatus !== undefined || body.confidence || body.notes !== undefined;
@@ -66,12 +69,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         }
       }
       if (body.confidence) progressUpdates.confidence = body.confidence;
-      if (body.notes !== undefined) progressUpdates.notes = body.notes?.trim() || undefined;
+      // "" (not undefined) so clearing a note sticks instead of falling back to an older copy.
+      if (body.notes !== undefined) progressUpdates.notes = body.notes.trim();
+      // A first progress row created by a note must not reset the status stored on an older question.
+      if (!existing) progressUpdates.status ??= prevStatus;
 
       const progress = await QuestionProgress.findOneAndUpdate(
         { userId, questionId: id },
         progressUpdates,
-        { new: true, upsert: true }
+        { returnDocument: "after", upsert: true }
       ).lean();
 
       if (progress) {
@@ -122,7 +128,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (body.subjectId) {
       const subject = await Subject.findById(body.subjectId).lean();
       if (!subject) return jsonError("Subject not found", 404);
-      if (question.scope === "group" && subject.scope !== "group") {
+      if (
+        question.scope === "group" &&
+        (subject.scope !== "group" || String(subject.groupId) !== String(question.groupId))
+      ) {
         return jsonError("Group questions must use a group subject");
       }
       if (question.scope === "personal") {
@@ -142,7 +151,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       updates.practiceDate = parseDateInput(body.practiceDate);
     }
 
-    const updated = await PracticeQuestion.findByIdAndUpdate(id, updates, { new: true }).lean();
+    const updated = await PracticeQuestion.findByIdAndUpdate(id, updates, { returnDocument: "after" }).lean();
     if (!updated) return jsonError("Question not found", 404);
 
     const progress = await QuestionProgress.findOne({ userId, questionId: id }).lean();
@@ -159,7 +168,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   }
 }
 
-export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+async function deleteQuestion(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const userId = requireAuthUserId(request);
     await connectToDatabase();
@@ -168,13 +177,10 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     const question = await PracticeQuestion.findById(id).lean();
     if (!question) return jsonError("Question not found", 404);
 
-    const group = await Group.findById(question.groupId).lean();
-    const role = group ? isGroupMember(group, userId) : null;
-    if (!role) return jsonError("Not authorized", 403);
-
     const isOwner = String(question.userId) === userId;
+    const role = await getGroupRole(String(question.groupId), userId);
     const canDelete =
-      isOwner || (question.scope === "group" && canManageGroup(role));
+      question.scope === "group" ? role !== null && (isOwner || canManageGroup(role)) : isOwner;
     if (!canDelete) return jsonError("Not authorized to delete this question", 403);
 
     await QuestionProgress.deleteMany({ questionId: id });
@@ -186,3 +192,5 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     return jsonError(err instanceof Error ? err.message : "Failed to delete question", 500);
   }
 }
+export const PATCH = withAuth(updateQuestion);
+export const DELETE = withAuth(deleteQuestion);
